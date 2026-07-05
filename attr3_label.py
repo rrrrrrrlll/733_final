@@ -3,6 +3,7 @@ import random
 import numpy as np
 import pandas as pd
 import concurrent.futures
+import warnings
 
 # --- 1. Import Data --- 
 
@@ -14,7 +15,7 @@ attr3_io['Z'] = 1
 attr3 = pd.concat([attr3_chemo, attr3_io], ignore_index=True)
 
 
-# --- 2. Define Targets
+# --- 2. Define Targets ---
 
 # ------------------------------------------
 # TASK 0: PD-L1 Subgroups
@@ -119,7 +120,7 @@ attr3_race_targets = [
 
 
 # --- 3. define clusters ---
-def pdl1_cluster(seeds_for_this_worker: int):
+def pdl1_cluster(seeds_for_this_worker: list):
     """
     This function runs on a single, independent CPU core.
     """
@@ -127,16 +128,14 @@ def pdl1_cluster(seeds_for_this_worker: int):
     attr3_pdl1_sa = MapleTask(df=attr3, targets=attr3_pdl1_targets, group_0_reqs=attr3_pdl1_reqs)
     
     # 2. Run a chunk of the total seeds
-    # Pro-tip: Set verbose=False here so 50 cores don't spam your terminal!
     result = attr3_pdl1_sa.run_ensemble(
-        num_seeds=seeds_for_this_worker, 
+        seed_list=seeds_for_this_worker,
         error_tolerance=0.05, 
-        return_frequency=True, 
         verbose=False 
     )
     return result
 
-def age_cluster(seeds_for_this_worker: int):
+def age_cluster(seeds_for_this_worker: list):
     """
     This function runs on a single, independent CPU core.
     """
@@ -144,16 +143,14 @@ def age_cluster(seeds_for_this_worker: int):
     attr3_age_sa = MapleTask(df=attr3, targets=attr3_age_targets, group_0_reqs=attr3_age_reqs)
     
     # 2. Run a chunk of the total seeds
-    # Pro-tip: Set verbose=False here so 50 cores don't spam your terminal!
     result = attr3_age_sa.run_ensemble(
-        num_seeds=seeds_for_this_worker, 
+        seed_list=seeds_for_this_worker,
         error_tolerance=0.05, 
-        return_frequency=True, 
         verbose=False 
     )
     return result
 
-def sex_cluster(seeds_for_this_worker: int):
+def sex_cluster(seeds_for_this_worker: list):
     """
     This function runs on a single, independent CPU core.
     """
@@ -161,16 +158,14 @@ def sex_cluster(seeds_for_this_worker: int):
     attr3_sex_sa = MapleTask(df=attr3, targets=attr3_gender_targets, group_0_reqs=attr3_gender_reqs)
     
     # 2. Run a chunk of the total seeds
-    # Pro-tip: Set verbose=False here so 50 cores don't spam your terminal!
     result = attr3_sex_sa.run_ensemble(
-        num_seeds=seeds_for_this_worker, 
+        seed_list=seeds_for_this_worker,
         error_tolerance=0.05, 
-        return_frequency=True, 
         verbose=False 
     )
     return result
 
-def race_cluster(seeds_for_this_worker: int):
+def race_cluster(seeds_for_this_worker: list):
     """
     This function runs on a single, independent CPU core.
     """
@@ -178,54 +173,68 @@ def race_cluster(seeds_for_this_worker: int):
     attr3_race_sa = MapleTask(df=attr3, targets=attr3_race_targets, group_0_reqs=attr3_race_reqs)
     
     # 2. Run a chunk of the total seeds
-    # Pro-tip: Set verbose=False here so 50 cores don't spam your terminal!
     result = attr3_race_sa.run_ensemble(
-        num_seeds=seeds_for_this_worker, 
+        seed_list=seeds_for_this_worker,
         error_tolerance=0.05, 
-        return_frequency=True, 
         verbose=False 
     )
     return result
 
+def save_task_data(runs_list, task_name, original_df):
+    if not runs_list:
+        print(f"WARNING: No data to save for {task_name}")
+        return
+    matrix = np.column_stack(runs_list) 
+    col_names = [f"run_{i}" for i in range(matrix.shape[1])]
+    runs_df = pd.DataFrame(matrix, columns=col_names)
+    final_df = pd.concat([original_df.reset_index(drop=True), runs_df], axis=1)
+    
+    filename = f"attr3_{task_name}_labels.csv.gz"
+    final_df.to_csv(filename, index=False, compression='gzip')
+    print(f"SUCCESS: Saved {matrix.shape[1]} successful runs to {filename}\n")
+
 
 if __name__ == '__main__':
-    total_seeds = 1000
-    num_cores = 50
+    total_seeds = 960
+    num_cores = 48
     
-    seeds_per_core = [total_seeds // num_cores] * num_cores
+    chunk_size = total_seeds // num_cores
+    seed_chunks = [list(range(i * chunk_size, (i + 1) * chunk_size)) for i in range(num_cores)]
     
     print(f"Starting parallel run across {num_cores} cores...")
     
-    attr3_pdl1_freq = np.zeros((num_cores, len(attr3)))
-    attr3_age_freq = np.zeros((num_cores, len(attr3)))
-    attr3_sex_freq = np.zeros((num_cores, len(attr3)))
-    attr3_race_freq = np.zeros((num_cores, len(attr3)))
+    attr3_pdl1 = []
+    attr3_age = []
+    attr3_sex = []
+    attr3_race = []
     
     # ProcessPoolExecutor creates separate Python processes, bypassing Python's GIL
     with concurrent.futures.ProcessPoolExecutor(max_workers=num_cores) as executor:    
         # executor.map automatically distributes the chunks to the available cores
-        for i, result in enumerate(executor.map(pdl1_cluster, seeds_per_core)):
-            attr3_pdl1_freq[i] = result
+        for result in executor.map(pdl1_cluster, seed_chunks):
+            attr3_pdl1.extend(result)
+    
+    save_task_data(attr3_pdl1, "pdl1", attr3)
 
     with concurrent.futures.ProcessPoolExecutor(max_workers=num_cores) as executor:    
         # executor.map automatically distributes the chunks to the available cores
-        for i, result in enumerate(executor.map(age_cluster, seeds_per_core)):
-            attr3_age_freq[i] = result
+        for result in executor.map(age_cluster, seed_chunks):
+            attr3_age.extend(result)
+
+    save_task_data(attr3_age, "age", attr3)
     
     with concurrent.futures.ProcessPoolExecutor(max_workers=num_cores) as executor:    
         # executor.map automatically distributes the chunks to the available cores
-        for i, result in enumerate(executor.map(sex_cluster, seeds_per_core)):
-            attr3_sex_freq[i] = result
+        for result in executor.map(sex_cluster, seed_chunks):
+            attr3_sex.extend(result)
+
+    save_task_data(attr3_sex, "sex", attr3)
 
     with concurrent.futures.ProcessPoolExecutor(max_workers=num_cores) as executor:    
         # executor.map automatically distributes the chunks to the available cores
-        for i, result in enumerate(executor.map(race_cluster, seeds_per_core)):
-            attr3_race_freq[i] = result
-            
-                
-    attr3_pdl1_freq = attr3_pdl1_freq.mean(axis=0)
-    attr3_age_freq = attr3_age_freq.mean(axis=0)
-    attr3_sex_freq = attr3_sex_freq.mean(axis=0)
-    attr3_race_freq = attr3_race_freq.mean(axis=0)
+        for result in executor.map(race_cluster, seed_chunks):
+            attr3_race.extend(result)
 
+    save_task_data(attr3_race, "race", attr3)
+            
     print("Parallel execution complete!")

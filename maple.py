@@ -123,10 +123,12 @@ class CoxHRTarget(Target):
 
 @dataclass
 class GroupConstraints:
-    n_z0: int       # Total Chemo patients in group 0
-    events_z0: int  # Chemo events in group 0
-    n_z1: int       # Total IO patients in group 0
-    events_z1: int  # IO events in group 0
+    """STRICT per-treatment constraints to prevent locking ratios"""
+    n_z0: int       
+    n_z1: int       
+    events_z0: Optional[int] = None  # Make these optional
+    events_z1: Optional[int] = None  
+    total_events: Optional[int] = None # Provide this if exact split is unknown
 
 class MapleTask:
     def __init__(self, df: pd.DataFrame, targets: List[Target], group_0_reqs: GroupConstraints):
@@ -151,12 +153,47 @@ class MapleTask:
     def initialize_labels(self) -> np.ndarray:
         labels = np.full(self.n_samples, 1, dtype=int)
         
-        # Strictly enforce treatment/event counts for Group 0
-        g0_z0_e1 = random.sample(self.z0_e1_indices, self.group_0_reqs.events_z0)
-        g0_z0_e0 = random.sample(self.z0_e0_indices, self.group_0_reqs.n_z0 - self.group_0_reqs.events_z0)
+        e_z0 = self.group_0_reqs.events_z0
+        e_z1 = self.group_0_reqs.events_z1
         
-        g0_z1_e1 = random.sample(self.z1_e1_indices, self.group_0_reqs.events_z1)
-        g0_z1_e0 = random.sample(self.z1_e0_indices, self.group_0_reqs.n_z1 - self.group_0_reqs.events_z1)
+        # DYNAMIC EVENT SPLIT: If exact events per arm are unknown, randomly generate a valid split!
+        if e_z0 is None or e_z1 is None:
+            tot_ev = self.group_0_reqs.total_events
+            
+            # Calculate the strict minimum and maximum possible events for the Chemo (Z=0) arm
+            min_e0 = max(
+                0, 
+                tot_ev - self.group_0_reqs.n_z1, 
+                tot_ev - len(self.z1_e1_indices),
+                self.group_0_reqs.n_z0 - len(self.z0_e0_indices) # FIX: Prevent needing more Z=0 non-events than exist
+            )
+            max_e0 = min(
+                tot_ev, 
+                self.group_0_reqs.n_z0, 
+                len(self.z0_e1_indices),
+                tot_ev - self.group_0_reqs.n_z1 + len(self.z1_e0_indices) # FIX: Prevent needing more Z=1 non-events than exist
+            )
+            
+            if min_e0 > max_e0:
+                raise ValueError(f"Incompatible constraints! min_e0 ({min_e0}) > max_e0 ({max_e0}). Check cohort sizes.")
+            
+            # Center the search normally around the proportional patient ratio
+            prob_z0 = self.group_0_reqs.n_z0 / (self.group_0_reqs.n_z0 + self.group_0_reqs.n_z1)
+            mu = tot_ev * prob_z0 
+            sigma = max(1.0, np.sqrt(tot_ev * prob_z0 * (1 - prob_z0))) # Binomial standard deviation
+            
+            # Sample from normal distribution and clamp to valid mathematical bounds
+            e_z0_sampled = int(round(random.gauss(mu, sigma)))
+            e_z0 = max(min_e0, min(max_e0, e_z0_sampled))
+            
+            e_z1 = tot_ev - e_z0
+        
+        # Strictly enforce treatment/event counts for Group 0
+        g0_z0_e1 = random.sample(self.z0_e1_indices, e_z0)
+        g0_z0_e0 = random.sample(self.z0_e0_indices, self.group_0_reqs.n_z0 - e_z0)
+        
+        g0_z1_e1 = random.sample(self.z1_e1_indices, e_z1)
+        g0_z1_e0 = random.sample(self.z1_e0_indices, self.group_0_reqs.n_z1 - e_z1)
         
         for idx_list in [g0_z0_e1, g0_z0_e0, g0_z1_e1, g0_z1_e0]:
             if idx_list: labels[idx_list] = 0
@@ -192,7 +229,7 @@ class MapleTask:
                                      cooling: float = 0.995, 
                                      min_iter: int = 1000, 
                                      max_iter: int = 10000, 
-                                     stagnation: int = 2000,
+                                     stagnation: int = 1000,
                                      verbose: bool = True) -> Tuple[np.ndarray, float]:
         
         current_labels = self.initialize_labels()
@@ -228,7 +265,7 @@ class MapleTask:
                 accept_count += 1
                 
             # Mirrors SA.R's exact stagnation & cooling logic
-            if current_loss < best_loss:
+            if current_loss <= best_loss:
                 best_loss = current_loss
                 best_labels = current_labels.copy()
                 stagnation_counter = 0
@@ -251,9 +288,10 @@ class MapleTask:
             
         return best_labels, best_loss
 
-    def run_ensemble(self, num_seeds: int = 5, error_tolerance: float = 0.05, return_frequency: bool = False, verbose: bool = True) -> Union[List[np.ndarray], np.ndarray]:
+    def run_ensemble(self, seed_list: List[int], error_tolerance: float = 0.05, return_frequency: bool = False, verbose: bool = True) -> Union[List[np.ndarray], np.ndarray]:
         ensemble = []
-        for seed in range(num_seeds):
+        # Loop over the specific list of seeds provided
+        for seed in seed_list: 
             random.seed(seed)
             np.random.seed(seed)
             
