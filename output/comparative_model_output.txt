@@ -1,0 +1,22 @@
+Loading real data for trials from 'output' directory...
+Loaded 3 trials.
+
+=== BASELINE 1: Average Label Piecewise Meta-Analysis (10 iterations) ===
+Selecting labels randomly to find the 'average' expected outcome...
+
+Interval 0-6 months: Avg Pooled Log-HR = -0.2009  | HR = 0.82 (95% CI: 0.33-2.04)
+Interval 6-12 months: Avg Pooled Log-HR = -0.4891  | HR = 0.61 (95% CI: 0.35-1.07)
+Interval 12-18 months: Avg Pooled Log-HR = -0.3033  | HR = 0.74 (95% CI: 0.36-1.50)
+Interval 18-24 months: Avg Pooled Log-HR = 0.1296  | HR = 1.14 (95% CI: 0.36-3.62)
+Interval 24-30 months: Avg Pooled Log-HR = -1.0302  | HR = 0.36 (95% CI: 0.03-4.64)
+Interval 30-36 months: Not enough valid data.
+Interval 36-60 months: Not enough valid data.
+
+
+=== BASELINE 2: One-Stage Pooled Model (Constant Hazard & Shared Covariates) ===
+Pooling all trials into a single dataset with global Treatment and Covariate effects...
+
+Global Pooled Log-HR (Beta): -0.2707 
+Global Pooled HR: 0.7628 (95% CI: 0.3021 - 1.9264)
+
+Note: This model forces a constant hazard across 60 months. It entirely misses time-varying nuances.

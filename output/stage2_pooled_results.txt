@@ -1,5 +1,5 @@
 --- Stage 2: Random-Effects Meta-Analytic Pooling Results ---
-Pooled Treatment Effect (Log-Hazard Ratio, Beta): -0.2840
-95% Confidence Interval: [-0.4112, -0.1567]
+Pooled Treatment Effect (Log-Hazard Ratio, Beta): -0.2965
+95% Confidence Interval: [-0.4382, -0.1549]
 Between-trial Variance (Tau-squared): 0.0000
-Q-statistic: 0.1737
+Q-statistic: 0.0510

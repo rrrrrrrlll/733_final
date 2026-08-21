@@ -46,31 +46,41 @@ class ComparativeMetaAnalysis:
     # ---------------------------------------------------------
     # SHARED MATH FUNCTIONS (From previous model)
     # ---------------------------------------------------------
-    def _negative_log_likelihood(self, params, Z, X, time_in, event_in):
-        alpha, beta, gamma = params
-        log_lambda = alpha + beta * Z + gamma * X
+    def _negative_log_likelihood(self, params, Z, X1, X2, X3, time_in, event_in):
+        alpha, beta, g1, g2, g3 = params
+        log_lambda = alpha + beta * Z + g1 * X1 + g2 * X2 + g3 * X3
         lambd = np.exp(log_lambda)
         return -np.sum(event_in * log_lambda - lambd * time_in)
 
-    def fit_interval_model(self, df, X_col, start_t, end_t):
-        mask = df['time'] > start_t
-        if not mask.any(): return -5.0, 0.0, 0.0, 10.0 
+    def fit_interval_model(self, df, X1_arr, X2_arr, X3_arr, start_t, end_t):
+        mask = (df['time'] > start_t).values
+        if not mask.any(): 
+            return -5.0, 0.0, 0.0, 0.0, 0.0, 10.0 
             
         Z = df.loc[mask, 'Z'].values
-        X = X_col.loc[mask].values
-        t_in = np.clip(df.loc[mask, 'time'] - start_t, 0, end_t - start_t)
-        e_in = (df.loc[mask, 'event'].values == 1) & (df.loc[mask, 'time'].values <= end_t)
+        X1 = X1_arr[mask]
+        X2 = X2_arr[mask]
+        X3 = X3_arr[mask]
         
+        t_in = np.clip(df.loc[mask, 'time'] - start_t, 0, end_t - start_t).values
+        e_in = ((df.loc[mask, 'event'] == 1) & (df.loc[mask, 'time'] <= end_t)).values
+        
+        # Skip optimization if there are no events to prevent the optimizer from hanging
+        if np.sum(e_in) == 0:
+            return -10.0, 0.0, 0.0, 0.0, 0.0, 10.0
+            
         res = opt.minimize(
-            self._negative_log_likelihood, [-2.0, 0.0, 0.0], 
-            args=(Z, X, t_in, e_in), method='L-BFGS-B',
-            bounds=[(-10, 5), (-5, 5), (-5, 5)]
+            self._negative_log_likelihood, [-2.0, 0.0, 0.0, 0.0, 0.0], 
+            args=(Z, X1, X2, X3, t_in, e_in), method='L-BFGS-B',
+            bounds=[(-10, 5), (-5, 5), (-5, 5), (-5, 5), (-5, 5)],
+            options={'ftol': 1e-4, 'maxiter': 50}
         )
         try:
             se_beta = np.sqrt(res.hess_inv.todense()[1, 1])
         except:
             se_beta = 10.0 
-        return res.x[0], res.x[1], res.x[2], se_beta
+            
+        return res.x[0], res.x[1], res.x[2], res.x[3], res.x[4], se_beta
 
     # ---------------------------------------------------------
     # BASELINE 1: RANDOM / AVERAGE LABEL (Non-Adversarial)
@@ -79,34 +89,49 @@ class ComparativeMetaAnalysis:
         print(f"=== BASELINE 1: Average Label Piecewise Meta-Analysis ({iterations} iterations) ===")
         print("Selecting labels randomly to find the 'average' expected outcome...\n")
         
-        # Dictionary to accumulate betas and SEs for averaging
         interval_accumulators = {f"{s}-{e}": {'betas': [], 'ses': []} for s, e in self.intervals}
         
         np.random.seed(42)
         random.seed(42)
+        import re
         
         for i in range(iterations):
-            # 1. Randomly select one reconstruction per trial
             optimal_results = {}
             for trial in self.trials:
                 reconstructions = self.data[trial]['reconstructions']
-                random_recon_name = random.choice(list(reconstructions.keys()))
-                X_col = pd.Series(reconstructions[random_recon_name])
+                
+                # Group covariates into pools
+                pools = {}
+                for key in reconstructions.keys():
+                    prefix = re.sub(r'_run_\d+.*$', '', key)
+                    if prefix not in pools: pools[prefix] = []
+                    pools[prefix].append(key)
+                    
+                pool_names = list(pools.keys())
+                if len(pool_names) != 3:
+                    continue
+                    
+                # Randomly select one from each pool
+                rand_keys = [random.choice(pools[p]) for p in pool_names]
+                X1 = reconstructions[rand_keys[0]]
+                X2 = reconstructions[rand_keys[1]]
+                X3 = reconstructions[rand_keys[2]]
                 
                 interval_params = []
                 for (start_t, end_t) in self.intervals:
-                    res = self.fit_interval_model(self.data[trial]['base_df'], X_col, start_t, end_t)
+                    res = self.fit_interval_model(self.data[trial]['base_df'], X1, X2, X3, start_t, end_t)
                     interval_params.append(res)
                 
                 optimal_results[trial] = {'interval_params': interval_params}
             
-            # 2. Pool the intervals for this specific random draw
+            # Pool intervals for this iteration
             for k, (start_t, end_t) in enumerate(self.intervals):
                 interval_name = f"{start_t}-{end_t}"
                 betas = np.array([optimal_results[t]['interval_params'][k][1] for t in self.trials])
-                ses = np.array([optimal_results[t]['interval_params'][k][3] for t in self.trials])
+                ses = np.array([optimal_results[t]['interval_params'][k][5] for t in self.trials]) # Index 5 is SE
                 
-                valid_mask = ses < 5.0 
+                # Zero-event safeguard
+                valid_mask = (ses > 1e-4) & (ses < 5.0) 
                 if valid_mask.any():
                     b_valid, se_valid = betas[valid_mask], ses[valid_mask]
                     variances = se_valid ** 2
@@ -126,7 +151,7 @@ class ComparativeMetaAnalysis:
                     interval_accumulators[interval_name]['betas'].append(beta_random)
                     interval_accumulators[interval_name]['ses'].append(se_random)
 
-        # 3. Print the Averaged Results
+        # Print Averaged Results
         for interval_name, data in interval_accumulators.items():
             if data['betas']:
                 avg_beta = np.mean(data['betas'])
@@ -137,60 +162,70 @@ class ComparativeMetaAnalysis:
                 sig = "*" if ci_upper < 0 else ""
                 print(f"Interval {interval_name} months: Avg Pooled Log-HR = {avg_beta:>6.4f} {sig} | HR = {hr:>4.2f} (95% CI: {np.exp(ci_lower):.2f}-{np.exp(ci_upper):.2f})")
             else:
-                print(f"Interval {interval_name} months: Not enough data.")
+                print(f"Interval {interval_name} months: Not enough valid data.")
         print("\n")
 
     # ---------------------------------------------------------
     # BASELINE 2: ONE-STAGE POOLED GLMM (Naive Constant Hazard)
     # ---------------------------------------------------------
     def _one_stage_nll(self, params, df_pooled):
-        """
-        Likelihood for a stratified one-stage model:
-        ln(lambda) = alpha_trial + beta*Z + gamma*X
-        params: [alpha_1, alpha_2, ..., alpha_K, global_beta, global_gamma]
-        """
         K = len(self.trials)
         alphas = params[:K]
         beta = params[K]
-        gamma = params[K+1]
+        g1, g2, g3 = params[K+1], params[K+2], params[K+3]
         
         ll = 0
         for i, trial in enumerate(self.trials):
             mask = df_pooled['trial'] == trial
             Z = df_pooled.loc[mask, 'Z'].values
-            X = df_pooled.loc[mask, 'X'].values
+            X1 = df_pooled.loc[mask, 'X1'].values
+            X2 = df_pooled.loc[mask, 'X2'].values
+            X3 = df_pooled.loc[mask, 'X3'].values
             time = df_pooled.loc[mask, 'time'].values
             event = df_pooled.loc[mask, 'event'].values
             
-            log_lambda = alphas[i] + beta * Z + gamma * X
+            log_lambda = alphas[i] + beta * Z + g1 * X1 + g2 * X2 + g3 * X3
             lambd = np.exp(log_lambda)
             ll += np.sum(event * log_lambda - lambd * time)
             
         return -ll
 
     def run_one_stage_glmm(self):
-        print("=== BASELINE 2: One-Stage Pooled Model (Constant Hazard & Shared Covariate) ===")
-        print("Pooling all trials into a single dataset with one global Treatment and Covariate effect...\n")
+        print("=== BASELINE 2: One-Stage Pooled Model (Constant Hazard & Shared Covariates) ===")
+        print("Pooling all trials into a single dataset with global Treatment and Covariate effects...\n")
         
-        # 1. Randomly pick one set of labels to act as the "true" data for this test
         random.seed(100)
+        import re
         pooled_data = []
+        
         for trial in self.trials:
             base_df = self.data[trial]['base_df'].copy()
             reconstructions = self.data[trial]['reconstructions']
-            random_recon = random.choice(list(reconstructions.keys()))
             
-            base_df['X'] = reconstructions[random_recon]
+            pools = {}
+            for key in reconstructions.keys():
+                prefix = re.sub(r'_run_\d+.*$', '', key)
+                if prefix not in pools: pools[prefix] = []
+                pools[prefix].append(key)
+                
+            pool_names = list(pools.keys())
+            if len(pool_names) != 3:
+                continue
+                
+            rand_keys = [random.choice(pools[p]) for p in pool_names]
+            
+            base_df['X1'] = reconstructions[rand_keys[0]]
+            base_df['X2'] = reconstructions[rand_keys[1]]
+            base_df['X3'] = reconstructions[rand_keys[2]]
             base_df['trial'] = trial
             pooled_data.append(base_df)
             
         df_pooled = pd.concat(pooled_data, ignore_index=True)
         
-        # 2. Setup Optimization
         K = len(self.trials)
-        # Init params: K alphas, 1 beta, 1 gamma
-        init_params = [-2.0] * K + [0.0, 0.0] 
-        bounds = [(-10, 5)] * K + [(-5, 5), (-5, 5)]
+        # Init params: K alphas, 1 beta, 3 gammas
+        init_params = [-2.0] * K + [0.0, 0.0, 0.0, 0.0] 
+        bounds = [(-10, 5)] * K + [(-5, 5), (-5, 5), (-5, 5), (-5, 5)]
         
         res = opt.minimize(
             self._one_stage_nll, init_params, 
@@ -198,9 +233,9 @@ class ComparativeMetaAnalysis:
         )
         
         global_beta = res.x[K]
-        global_gamma = res.x[K+1]
         
         try:
+            # Beta is located at index K in the parameters array
             se_beta = np.sqrt(res.hess_inv.todense()[K, K])
         except:
             se_beta = np.nan
@@ -212,8 +247,7 @@ class ComparativeMetaAnalysis:
         
         print(f"Global Pooled Log-HR (Beta): {global_beta:.4f} {sig}")
         print(f"Global Pooled HR: {np.exp(global_beta):.4f} (95% CI: {np.exp(ci_lower):.4f} - {np.exp(ci_upper):.4f})")
-        print(f"Global Covariate Effect (Gamma): {global_gamma:.4f}")
-        print("\nNote: This model forces a constant hazard across 60 months and entangles the covariate effect across trials. It entirely misses the 6-12 month 'sweet spot'.")
+        print("\nNote: This model forces a constant hazard across 60 months. It entirely misses time-varying nuances.")
 
 
 # === Execution ===

@@ -117,107 +117,118 @@ class RMSTMetaAnalysis:
                 'reconstructions': reconstructions
             }
 
-    def _negative_log_likelihood(self, params, Z, X, time, event):
-        """
-        Calculates the negative log-likelihood for the Exponential survival model.
-        ln(lambda) = alpha + beta*Z + gamma*X
-        """
-        alpha, beta, gamma = params
-        
-        # Calculate log hazard and hazard
-        log_lambda = alpha + beta * Z + gamma * X
-        lambd = np.exp(log_lambda)
-        
-        # Log-likelihood formula for exponential distribution
-        # LL = sum( D * ln(lambda) - lambda * T )
-        ll = np.sum(event * log_lambda - lambd * time)
-        
-        return -ll
+    def _negative_log_likelihood(self, params, Z, X1, X2, X3, time, event):
+            """Calculates negative log-likelihood for 3 covariates."""
+            alpha, beta, g1, g2, g3 = params
+            log_lambda = alpha + beta * Z + g1 * X1 + g2 * X2 + g3 * X3
+            lambd = np.exp(log_lambda)
+            ll = np.sum(event * log_lambda - lambd * time)
+            return -ll
 
-    def fit_trial_model(self, df, X_col):
-        """
-        Fits the exponential regression model for a given dataset and covariate.
-        """
+    def fit_trial_model(self, df, X1, X2, X3):
+        """Fits the exponential regression model for 3 covariates simultaneously."""
         Z = df['Z'].values
-        X = X_col.values
         time = df['time'].values
         event = df['event'].values
         
-        # Initial guess for [alpha, beta, gamma]
-        init_params = [-2.0, 0.0, 0.0]
+        # Initial guess for [alpha, beta, gamma1, gamma2, gamma3]
+        init_params = [-2.0, 0.0, 0.0, 0.0, 0.0]
         
-        # Minimize the negative log-likelihood
         res = opt.minimize(
             self._negative_log_likelihood, 
             init_params, 
-            args=(Z, X, time, event),
+            args=(Z, X1, X2, X3, time, event),
             method='BFGS'
         )
         
-        alpha, beta, gamma = res.x
+        alpha, beta, g1, g2, g3 = res.x
+        se_beta = np.sqrt(res.hess_inv[1, 1]) if hasattr(res, 'hess_inv') else 10.0
         
-        # Extract Standard Error for beta from the inverse Hessian matrix
-        # BFGS provides an approximation of the inverse Hessian
-        inv_hessian = res.hess_inv
-        se_beta = np.sqrt(inv_hessian[1, 1])
-        
-        return alpha, beta, gamma, se_beta
+        return alpha, beta, g1, g2, g3, se_beta
 
-    def calculate_rmst(self, alpha, beta, gamma, X_val=0):
-        """
-        Calculates RMST at t_star for Treatment (Z=1) and Control (Z=0).
-        Assuming reference level for covariate X (e.g., X=0).
-        """
-        lambda_0 = np.exp(alpha + beta * 0 + gamma * X_val)
-        lambda_1 = np.exp(alpha + beta * 1 + gamma * X_val)
+    def calculate_rmst(self, alpha, beta, g1, g2, g3, X1_val=0, X2_val=0, X3_val=0):
+        """Calculates RMST evaluating covariates at reference level (0)."""
+        lambda_0 = np.exp(alpha + beta * 0 + g1 * X1_val + g2 * X2_val + g3 * X3_val)
+        lambda_1 = np.exp(alpha + beta * 1 + g1 * X1_val + g2 * X2_val + g3 * X3_val)
         
         rmst_0 = (1 - np.exp(-lambda_0 * self.t_star)) / lambda_0
         rmst_1 = (1 - np.exp(-lambda_1 * self.t_star)) / lambda_1
         
         return rmst_0, rmst_1
 
-    def stage_1_optimize(self, criterion='absolute_difference'):
+    def stage_1_optimize(self, max_iter=10):
         """
-        STAGE 1: 4 x N Optimization.
-        Finds the most radical covariate reconstruction for each trial independently.
+        STAGE 1: Iterative Coordinate Ascent.
+        Fixes two covariates, brute forces the third, and repeats until convergence.
         """
-        print("--- STAGE 1: Trial-Level Independent Optimization ---")
+        print("--- STAGE 1: Trial-Level Iterative Optimization (3 Covariates) ---")
         self.optimal_results = {}
         
         for trial in self.trials:
             base_df = self.data[trial]['base_df']
             reconstructions = self.data[trial]['reconstructions']
             
-            best_recon_name = None
-            best_metric = -np.inf
-            best_params = {}
+            # Group keys into 3 pools based on file prefixes (e.g., pdl1, age, sex)
+            import re
+            pools = {}
+            for key in reconstructions.keys():
+                # Extract filename prefix by stripping the column name / run number
+                prefix = re.sub(r'_run_\d+.*$', '', key) 
+                if prefix not in pools: pools[prefix] = []
+                pools[prefix].append(key)
+                
+            pool_names = list(pools.keys())
+            if len(pool_names) != 3:
+                print(f"Warning: Trial {trial} has {len(pool_names)} covariate pools instead of 3.")
+                continue
+
+            # Initialize with the first reconstruction in each pool
+            current_selection = {p: pools[p][0] for p in pool_names}
+            best_params_overall = {}
             
-            # Iterate through the N reconstructions (Total iterations: 4 trials * N recons)
-            for recon_name, X_array in reconstructions.items():
-                X_col = pd.Series(X_array)
+            for iteration in range(max_iter):
+                changed = False
                 
-                # Fit Model
-                alpha, beta, gamma, se_beta = self.fit_trial_model(base_df, X_col)
-                
-                # Calculate RMST (evaluating at X=0)
-                rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, gamma, X_val=0)
-                
-                # Evaluate Difference (Most "radical")
-                abs_diff = abs(rmst_1 - rmst_0)
-                
-                if abs_diff > best_metric:
-                    best_metric = abs_diff
-                    best_recon_name = recon_name
-                    best_params = {
-                        'alpha': alpha, 'beta': beta, 'gamma': gamma, 'se_beta': se_beta,
-                        'rmst_0': rmst_0, 'rmst_1': rmst_1, 'abs_diff': abs_diff
-                    }
+                # Iterate through each of the 3 covariate pools
+                for target_pool in pool_names:
+                    best_pool_metric = -np.inf
+                    best_pool_selection = current_selection[target_pool]
                     
-            print(f"Trial {trial}: Most radical reconstruction is '{best_recon_name}'")
-            print(f"   -> Beta: {best_params['beta']:.4f} (SE: {best_params['se_beta']:.4f})")
-            print(f"   -> RMST Diff: {best_params['abs_diff']:.4f} months\n")
+                    # Brute force the target pool while holding the other two constant
+                    for candidate in pools[target_pool]:
+                        test_selection = current_selection.copy()
+                        test_selection[target_pool] = candidate
+                        
+                        X1 = reconstructions[test_selection[pool_names[0]]]
+                        X2 = reconstructions[test_selection[pool_names[1]]]
+                        X3 = reconstructions[test_selection[pool_names[2]]]
+                        
+                        alpha, beta, g1, g2, g3, se_beta = self.fit_trial_model(base_df, X1, X2, X3)
+                        rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, g1, g2, g3)
+                        abs_diff = abs(rmst_1 - rmst_0)
+                        
+                        if abs_diff > best_pool_metric:
+                            best_pool_metric = abs_diff
+                            best_pool_selection = candidate
+                            best_params_overall = {
+                                'alpha': alpha, 'beta': beta, 'se_beta': se_beta,
+                                'rmst_0': rmst_0, 'rmst_1': rmst_1, 'abs_diff': abs_diff
+                            }
+                    
+                    # Update selection if a better one was found
+                    if best_pool_selection != current_selection[target_pool]:
+                        current_selection[target_pool] = best_pool_selection
+                        changed = True
+                
+                # Stop iterating if the selections didn't change (convergence)
+                if not changed:
+                    print(f"Trial {trial} converged at iteration {iteration + 1}.")
+                    break
+                    
+            print(f"Trial {trial} Most Radical Combination: {current_selection}")
+            print(f"   -> RMST Diff: {best_params_overall['abs_diff']:.4f} months\n")
             
-            self.optimal_results[trial] = best_params
+            self.optimal_results[trial] = best_params_overall
 
     def stage_2_meta_analysis(self):
         """
