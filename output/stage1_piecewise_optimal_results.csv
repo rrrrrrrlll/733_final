@@ -1,4 +1,0 @@
-Trial,recon_name,rmst_0,rmst_1,abs_diff
-attr3,"{'attr3_pdl1_labels': 'attr3_pdl1_labels_run_429', 'attr3_age_labels': 'attr3_age_labels_run_249', 'attr3_sex_labels': 'attr3_sex_labels_run_276'}",9.570917631994591,17.24241438158512,7.6714967495905295
-escort,"{'escort_pdl1_labels': 'escort_pdl1_labels_run_448', 'escort_age_labels': 'escort_age_labels_run_767', 'escort_sex_labels': 'escort_sex_labels_run_793'}",8.269534234520757,19.78652906797635,11.516994833455593
-k181,"{'k181_pdl1_labels': 'k181_pdl1_labels_run_612', 'k181_age_labels': 'k181_age_labels_run_471', 'k181_sex_labels': 'k181_sex_labels_run_24'}",9.415391656693357,17.98519331688918,8.569801660195823

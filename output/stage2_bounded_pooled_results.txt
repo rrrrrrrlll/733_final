@@ -1,0 +1,11 @@
+--- Stage 2: Bounded Random-Effects Meta-Analytic Pooling Results ---
+
+[MAX BOUND]
+Pooled Treatment Effect (Log-HR): -0.2965
+95% Confidence Interval: [-0.4382, -0.1549]
+Tau-squared: 0.0000
+
+[MIN BOUND]
+Pooled Treatment Effect (Log-HR): -0.2652
+95% Confidence Interval: [-0.3982, -0.1323]
+Tau-squared: 0.0000

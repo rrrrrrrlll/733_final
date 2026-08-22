@@ -156,23 +156,63 @@ class RMSTMetaAnalysis:
         
         return rmst_0, rmst_1
 
+    def _run_coordinate_ascent(self, base_df, reconstructions, pools, pool_names, max_iter, mode='max'):
+        """Helper to run coordinate ascent to either maximize or minimize RMST difference."""
+        current_selection = {p: pools[p][0] for p in pool_names}
+        best_params_overall = {}
+        
+        for iteration in range(max_iter):
+            changed = False
+            
+            for target_pool in pool_names:
+                best_pool_metric = -np.inf if mode == 'max' else np.inf
+                best_pool_selection = current_selection[target_pool]
+                
+                for candidate in pools[target_pool]:
+                    test_selection = current_selection.copy()
+                    test_selection[target_pool] = candidate
+                    
+                    X1 = reconstructions[test_selection[pool_names[0]]]
+                    X2 = reconstructions[test_selection[pool_names[1]]]
+                    X3 = reconstructions[test_selection[pool_names[2]]]
+                    
+                    alpha, beta, g1, g2, g3, se_beta = self.fit_trial_model(base_df, X1, X2, X3)
+                    rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, g1, g2, g3)
+                    abs_diff = abs(rmst_1 - rmst_0)
+                    
+                    # Update if we find a larger diff (max mode) OR smaller diff (min mode)
+                    if (mode == 'max' and abs_diff > best_pool_metric) or (mode == 'min' and abs_diff < best_pool_metric):
+                        best_pool_metric = abs_diff
+                        best_pool_selection = candidate
+                        best_params_overall = {
+                            'alpha': alpha, 'beta': beta, 'se_beta': se_beta,
+                            'rmst_0': rmst_0, 'rmst_1': rmst_1, 'abs_diff': abs_diff
+                        }
+                
+                if best_pool_selection != current_selection[target_pool]:
+                    current_selection[target_pool] = best_pool_selection
+                    changed = True
+            
+            if not changed:
+                break
+                
+        return current_selection, best_params_overall
+
     def stage_1_optimize(self, max_iter=10):
         """
         STAGE 1: Iterative Coordinate Ascent.
-        Fixes two covariates, brute forces the third, and repeats until convergence.
+        Runs twice per trial to establish both the Max and Min RMST bounds.
         """
-        print("--- STAGE 1: Trial-Level Iterative Optimization (3 Covariates) ---")
+        print("--- STAGE 1: Trial-Level Bounding Optimization (Max & Min bounds) ---")
         self.optimal_results = {}
         
         for trial in self.trials:
             base_df = self.data[trial]['base_df']
             reconstructions = self.data[trial]['reconstructions']
             
-            # Group keys into 3 pools based on file prefixes (e.g., pdl1, age, sex)
             import re
             pools = {}
             for key in reconstructions.keys():
-                # Extract filename prefix by stripping the column name / run number
                 prefix = re.sub(r'_run_\d+.*$', '', key) 
                 if prefix not in pools: pools[prefix] = []
                 pools[prefix].append(key)
@@ -182,128 +222,98 @@ class RMSTMetaAnalysis:
                 print(f"Warning: Trial {trial} has {len(pool_names)} covariate pools instead of 3.")
                 continue
 
-            # Initialize with the first reconstruction in each pool
-            current_selection = {p: pools[p][0] for p in pool_names}
-            best_params_overall = {}
+            print(f"\nEvaluating Trial: {trial}")
             
-            for iteration in range(max_iter):
-                changed = False
-                
-                # Iterate through each of the 3 covariate pools
-                for target_pool in pool_names:
-                    best_pool_metric = -np.inf
-                    best_pool_selection = current_selection[target_pool]
-                    
-                    # Brute force the target pool while holding the other two constant
-                    for candidate in pools[target_pool]:
-                        test_selection = current_selection.copy()
-                        test_selection[target_pool] = candidate
-                        
-                        X1 = reconstructions[test_selection[pool_names[0]]]
-                        X2 = reconstructions[test_selection[pool_names[1]]]
-                        X3 = reconstructions[test_selection[pool_names[2]]]
-                        
-                        alpha, beta, g1, g2, g3, se_beta = self.fit_trial_model(base_df, X1, X2, X3)
-                        rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, g1, g2, g3)
-                        abs_diff = abs(rmst_1 - rmst_0)
-                        
-                        if abs_diff > best_pool_metric:
-                            best_pool_metric = abs_diff
-                            best_pool_selection = candidate
-                            best_params_overall = {
-                                'alpha': alpha, 'beta': beta, 'se_beta': se_beta,
-                                'rmst_0': rmst_0, 'rmst_1': rmst_1, 'abs_diff': abs_diff
-                            }
-                    
-                    # Update selection if a better one was found
-                    if best_pool_selection != current_selection[target_pool]:
-                        current_selection[target_pool] = best_pool_selection
-                        changed = True
-                
-                # Stop iterating if the selections didn't change (convergence)
-                if not changed:
-                    print(f"Trial {trial} converged at iteration {iteration + 1}.")
-                    break
-                    
-            print(f"Trial {trial} Most Radical Combination: {current_selection}")
-            print(f"   -> RMST Diff: {best_params_overall['abs_diff']:.4f} months\n")
+            # Run MAX Bound (Most Radical)
+            max_sel, max_params = self._run_coordinate_ascent(
+                base_df, reconstructions, pools, pool_names, max_iter, mode='max'
+            )
+            print(f"  -> MAX Bound Converged: {max_sel}")
+            print(f"  -> MAX RMST Diff: {max_params['abs_diff']:.4f} months")
             
-            self.optimal_results[trial] = best_params_overall
+            # Run MIN Bound (Most Conservative)
+            min_sel, min_params = self._run_coordinate_ascent(
+                base_df, reconstructions, pools, pool_names, max_iter, mode='min'
+            )
+            print(f"  -> MIN Bound Converged: {min_sel}")
+            print(f"  -> MIN RMST Diff: {min_params['abs_diff']:.4f} months")
+            
+            self.optimal_results[trial] = {
+                'max': {**max_params, 'recon_name': str(max_sel)},
+                'min': {**min_params, 'recon_name': str(min_sel)}
+            }
 
     def stage_2_meta_analysis(self):
         """
-        STAGE 2: Meta-Analytic Pooling (DerSimonian-Laird Random Effects).
-        Pools the optimally selected beta parameters.
+        STAGE 2: Bounded Meta-Analytic Pooling.
+        Pools the treatment effects for both the max and min bounds.
         """
-        print("--- STAGE 2: Random-Effects Meta-Analytic Pooling ---")
+        print("\n--- STAGE 2: Bounded Random-Effects Meta-Analytic Pooling ---")
+        self.pooled_results = {}
         
-        betas = np.array([self.optimal_results[t]['beta'] for t in self.trials])
-        ses = np.array([self.optimal_results[t]['se_beta'] for t in self.trials])
-        variances = ses ** 2
+        for mode in ['max', 'min']:
+            print(f"\n--- Pooling {mode.upper()} Bound ---")
+            betas = np.array([self.optimal_results[t][mode]['beta'] for t in self.trials])
+            ses = np.array([self.optimal_results[t][mode]['se_beta'] for t in self.trials])
+            variances = ses ** 2
+            
+            W_fixed = 1 / variances
+            beta_fixed = np.sum(W_fixed * betas) / np.sum(W_fixed)
+            
+            Q = np.sum(W_fixed * (betas - beta_fixed) ** 2)
+            K = len(self.trials)
+            df = K - 1
+            
+            C = np.sum(W_fixed) - (np.sum(W_fixed ** 2) / np.sum(W_fixed))
+            tau2 = max(0, (Q - df) / C) if df > 0 else 0
+            
+            W_random = 1 / (variances + tau2)
+            beta_random = np.sum(W_random * betas) / np.sum(W_random)
+            se_random = np.sqrt(1 / np.sum(W_random))
+            
+            ci_lower = beta_random - 1.96 * se_random
+            ci_upper = beta_random + 1.96 * se_random
+            
+            print(f"Pooled Treatment Effect (Log-HR): {beta_random:.4f}")
+            print(f"95% Confidence Interval: [{ci_lower:.4f}, {ci_upper:.4f}]")
+            print(f"Tau-squared: {tau2:.4f}")
+            
+            self.pooled_results[mode] = {
+                'beta_random': beta_random, 'ci_lower': ci_lower, 'ci_upper': ci_upper, 'tau2': tau2, 'Q': Q
+            }
         
-        # DerSimonian-Laird Weights (Fixed Effects initially)
-        W_fixed = 1 / variances
-        beta_fixed = np.sum(W_fixed * betas) / np.sum(W_fixed)
-        
-        # Calculate Q statistic
-        Q = np.sum(W_fixed * (betas - beta_fixed) ** 2)
-        K = len(self.trials)
-        df = K - 1
-        
-        # Calculate Tau-squared (between-trial variance)
-        C = np.sum(W_fixed) - (np.sum(W_fixed ** 2) / np.sum(W_fixed))
-        tau2 = max(0, (Q - df) / C)
-        
-        # Random Effects Weights
-        W_random = 1 / (variances + tau2)
-        beta_random = np.sum(W_random * betas) / np.sum(W_random)
-        se_random = np.sqrt(1 / np.sum(W_random))
-        
-        # Calculate 95% CI
-        ci_lower = beta_random - 1.96 * se_random
-        ci_upper = beta_random + 1.96 * se_random
-        
-        print(f"Pooled Treatment Effect (Log-Hazard Ratio, Beta): {beta_random:.4f}")
-        print(f"95% Confidence Interval: [{ci_lower:.4f}, {ci_upper:.4f}]")
-        print(f"Between-trial Variance (Tau-squared): {tau2:.4f}")
-        print(f"Q-statistic: {Q:.4f}")
-        
-        # Save for exporting later
-        self.pooled_results = {
-            'beta_random': beta_random,
-            'ci_lower': ci_lower,
-            'ci_upper': ci_upper,
-            'tau2': tau2,
-            'Q': Q
-        }
-        
-        return beta_random, ci_lower, ci_upper, tau2
+        return self.pooled_results
 
     def save_results(self, output_dir='output'):
         """
-        Saves the Stage 1 optimal results and Stage 2 meta-analysis results to the specified directory.
+        Saves the Bounded Stage 1 optimal results and Stage 2 meta-analysis results.
         """
         os.makedirs(output_dir, exist_ok=True)
-        print(f"\n--- Saving Results to '{output_dir}/' ---")
+        print(f"\n--- Saving Bounded Results to '{output_dir}/' ---")
         
-        # Save Stage 1 Results
         if hasattr(self, 'optimal_results') and self.optimal_results:
-            stage1_path = os.path.join(output_dir, 'stage1_optimal_results.csv')
-            df_stage1 = pd.DataFrame(self.optimal_results).T
-            df_stage1.index.name = 'Trial'
+            export_data = {}
+            for trial, bounds in self.optimal_results.items():
+                export_data[f"{trial}_MAX"] = bounds['max']
+                export_data[f"{trial}_MIN"] = bounds['min']
+                
+            df_stage1 = pd.DataFrame(export_data).T
+            df_stage1.index.name = 'Trial_Bound'
+            stage1_path = os.path.join(output_dir, 'stage1_bounded_results.csv')
             df_stage1.to_csv(stage1_path)
-            print(f"Saved Stage 1 optimal selections to: {stage1_path}")
+            print(f"Saved Stage 1 bounded selections to: {stage1_path}")
             
-        # Save Stage 2 Results
         if hasattr(self, 'pooled_results') and self.pooled_results:
-            stage2_path = os.path.join(output_dir, 'stage2_pooled_results.txt')
+            stage2_path = os.path.join(output_dir, 'stage2_bounded_pooled_results.txt')
             with open(stage2_path, 'w') as f:
-                f.write("--- Stage 2: Random-Effects Meta-Analytic Pooling Results ---\n")
-                f.write(f"Pooled Treatment Effect (Log-Hazard Ratio, Beta): {self.pooled_results['beta_random']:.4f}\n")
-                f.write(f"95% Confidence Interval: [{self.pooled_results['ci_lower']:.4f}, {self.pooled_results['ci_upper']:.4f}]\n")
-                f.write(f"Between-trial Variance (Tau-squared): {self.pooled_results['tau2']:.4f}\n")
-                f.write(f"Q-statistic: {self.pooled_results['Q']:.4f}\n")
-            print(f"Saved Stage 2 summary to: {stage2_path}")
+                f.write("--- Stage 2: Bounded Random-Effects Meta-Analytic Pooling Results ---\n")
+                for mode in ['max', 'min']:
+                    res = self.pooled_results[mode]
+                    f.write(f"\n[{mode.upper()} BOUND]\n")
+                    f.write(f"Pooled Treatment Effect (Log-HR): {res['beta_random']:.4f}\n")
+                    f.write(f"95% Confidence Interval: [{res['ci_lower']:.4f}, {res['ci_upper']:.4f}]\n")
+                    f.write(f"Tau-squared: {res['tau2']:.4f}\n")
+            print(f"Saved Stage 2 bounded summary to: {stage2_path}")
 
 # === Execution ===
 if __name__ == "__main__":
@@ -313,11 +323,11 @@ if __name__ == "__main__":
     # Provide a list of file names for each trial here. 
     # The script will look for these inside the 'base_dir' (default is 'output' folder).
     real_files = {
-        'attr3': ['attr3_pdl1_labels.csv', 'attr3_age_labels.csv', 'attr3_sex_labels.csv'],
-        'escort': ['escort_pdl1_labels.csv', 'escort_age_labels.csv', 'escort_sex_labels.csv'],
-        'k181': ['k181_pdl1_labels.csv', 'k181_age_labels.csv', 'k181_sex_labels.csv']
+        'trial1': ['mock_trial_1_cov1.csv', 'mock_trial_1_cov2.csv', 'mock_trial_1_cov3.csv'],
+        'trial2': ['mock_trial_2_cov1.csv', 'mock_trial_2_cov2.csv', 'mock_trial_2_cov3.csv'],
+        'trial3': ['mock_trial_3_cov1.csv', 'mock_trial_3_cov2.csv', 'mock_trial_3_cov3.csv']
     }
-    analysis.load_real_data(real_files, base_dir='output')
+    analysis.load_real_data(real_files, base_dir='mock_output')
     
     # Check if data was loaded successfully before proceeding
     if analysis.data:
@@ -328,6 +338,6 @@ if __name__ == "__main__":
         analysis.stage_2_meta_analysis()
         
         # Save results to the 'output' folder
-        analysis.save_results(output_dir='output')
+        analysis.save_results(output_dir='mock_output')
     else:
         print("No data available to run the analysis. Please check your file paths.")

@@ -1,0 +1,150 @@
+import numpy as np
+import pandas as pd
+import os
+
+def setup_simulation_parameters():
+    """Defines the ground truth for our simulation experiment."""
+    return {
+        'n_trials': 3,
+        'patients_per_trial': [400, 450, 380], # Similar to your real data
+        
+        # Define the time intervals (matches your analysis)
+        'intervals': [(0, 6), (6, 12), (12, 18), (18, 24), (24, 30), (30, 36), (36, 60)],
+        
+        # Ground Truth Baseline Hazards for each interval (declining over time)
+        'base_hazards': [0.08, 0.05, 0.04, 0.03, 0.02, 0.015, 0.01],
+        
+        # Ground Truth Treatment Effect (Log-HR) per interval. 
+        # This simulates a DELAYED EFFECT (No effect at 0-6m, strong effect at 6-12m)
+        'true_betas': [0.0, -0.51, -0.30, 0.0, 0.0, 0.0, 0.0], # true HRs: ~1.0, 0.6, 0.74, 1.0...
+        
+        # Ground Truth Covariate Effects (Gammas for X1, X2, X3)
+        'true_gammas': [0.3, -0.2, 0.15],
+        
+        # Noise parameters for reconstructions
+        'n_reconstructions': 50, # Number of noisy labels per covariate
+        'noise_levels': (0.05, 0.35) # Reconstructions will have between 5% and 35% error
+    }
+
+def generate_piecewise_survival(n_patients, Z, X1, X2, X3, params):
+    """
+    Mathematically rigorous generation of survival times from a piecewise 
+    exponential distribution using the inversion method.
+    """
+    survival_times = np.zeros(n_patients)
+    intervals = params['intervals']
+    
+    for i in range(n_patients):
+        # Draw a random exponential variable E ~ Exp(1)
+        # We will deplete this variable as we move through time intervals
+        E = np.random.exponential(1.0)
+        t_current = 0.0
+        
+        for k, (start_t, end_t) in enumerate(intervals):
+            # Calculate the specific hazard for this patient in this interval
+            # lambda = lambda_0 * exp(beta*Z + g1*X1 + g2*X2 + g3*X3)
+            log_hazard_modifier = (
+                params['true_betas'][k] * Z[i] + 
+                params['true_gammas'][0] * X1[i] + 
+                params['true_gammas'][1] * X2[i] + 
+                params['true_gammas'][2] * X3[i]
+            )
+            
+            hazard = params['base_hazards'][k] * np.exp(log_hazard_modifier)
+            interval_width = end_t - start_t
+            
+            # Cumulative hazard for this interval
+            H_k = hazard * interval_width
+            
+            if E > H_k:
+                # Patient survives this interval, deplete E and move to next
+                E -= H_k
+                t_current += interval_width
+            else:
+                # Event happens IN this interval
+                t_current += (E / hazard)
+                break
+                
+        # If patient survives past the final interval, cap them
+        if t_current >= intervals[-1][1]:
+            t_current = intervals[-1][1]
+            
+        survival_times[i] = t_current
+        
+    return survival_times
+
+def generate_trial_data(trial_id, n_patients, params, output_dir):
+    """Generates the mock data for a single trial and saves it to CSVs."""
+    print(f"Simulating Trial {trial_id} ({n_patients} patients)...")
+    
+    # 1. Generate True Baseline Data
+    Z = np.random.binomial(1, 0.5, n_patients)
+    
+    # Generate True Covariates (Binary labels)
+    true_X1 = np.random.binomial(1, 0.4, n_patients) # e.g., PD-L1 positive
+    true_X2 = np.random.binomial(1, 0.6, n_patients) # e.g., Age > 65
+    true_X3 = np.random.binomial(1, 0.5, n_patients) # e.g., Sex
+    
+    # 2. Generate True Survival and Censoring Times
+    T = generate_piecewise_survival(n_patients, Z, true_X1, true_X2, true_X3, params)
+    
+    # Uniform censoring between 12 and 70 months to create sparsity at the tail
+    C = np.random.uniform(12, 70, n_patients) 
+    
+    time = np.minimum(T, C)
+    event = (T <= C).astype(int)
+    
+    base_df = pd.DataFrame({'time': time, 'event': event, 'Z': Z})
+    
+    # 3. Generate Noisy Reconstructions
+    covariates = [('cov1', true_X1), ('cov2', true_X2), ('cov3', true_X3)]
+    
+    for cov_name, true_X in covariates:
+        df_export = base_df.copy()
+        
+        for r in range(params['n_reconstructions']):
+            # Pick a random noise level for this specific reconstruction
+            noise_rate = np.random.uniform(params['noise_levels'][0], params['noise_levels'][1])
+            noise_flips = np.random.binomial(1, noise_rate, n_patients)
+            
+            # XOR operation to flip bits based on the noise array
+            recon_X = np.logical_xor(true_X, noise_flips).astype(int)
+            df_export[f'run_{r}'] = recon_X
+            
+        # Save to CSV in the format expected by load_real_data
+        file_path = os.path.join(output_dir, f'mock_{trial_id}_{cov_name}.csv')
+        df_export.to_csv(file_path, index=False)
+        print(f"  -> Saved {file_path}")
+
+def run_simulation():
+    np.random.seed(123) # Ensure reproducibility
+    output_dir = 'mock_output'
+    os.makedirs(output_dir, exist_ok=True)
+    
+    print("=== Starting Simulation Experiment ===")
+    params = setup_simulation_parameters()
+    
+    print("\n[Ground Truth Parameters]")
+    for k, (s, e) in enumerate(params['intervals']):
+        print(f"  Months {s}-{e} : True Beta = {params['true_betas'][k]:>5.2f} (True HR = {np.exp(params['true_betas'][k]):.2f})")
+    print(f"  True Covariate Gammas: X1={params['true_gammas'][0]}, X2={params['true_gammas'][1]}, X3={params['true_gammas'][2]}")
+    print(f"  Reconstructions per covariate: {params['n_reconstructions']} (Noise range: 5% - 35%)\n")
+    
+    # Generate data for all trials
+    for i in range(params['n_trials']):
+        trial_id = f"trial_{i+1}"
+        generate_trial_data(trial_id, params['patients_per_trial'][i], params, output_dir)
+        
+    print(f"\nSimulation complete. Mock data saved to '{output_dir}/'.")
+    print("\nTo test your framework, point your load_real_data function to the 'mock_output' directory:")
+    print("""
+    mock_files = {
+        'trial_1': ['mock_trial_1_cov1.csv', 'mock_trial_1_cov2.csv', 'mock_trial_1_cov3.csv'],
+        'trial_2': ['mock_trial_2_cov1.csv', 'mock_trial_2_cov2.csv', 'mock_trial_2_cov3.csv'],
+        'trial_3': ['mock_trial_3_cov1.csv', 'mock_trial_3_cov2.csv', 'mock_trial_3_cov3.csv']
+    }
+    analysis.load_real_data(mock_files, base_dir='mock_output')
+    """)
+
+if __name__ == "__main__":
+    run_simulation()

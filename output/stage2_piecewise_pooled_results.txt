@@ -1,8 +1,0 @@
---- Stage 2: Time-Varying Meta-Analytic Pooling Results ---
-Interval 0-6 months: Pooled Log-HR = -0.2166 * | HR = 0.81 (95% CI: 0.75-0.86) | Tau2 = 0.0001
-Interval 6-12 months: Pooled Log-HR = -0.4620 * | HR = 0.63 (95% CI: 0.60-0.66) | Tau2 = 0.0000
-Interval 12-18 months: Pooled Log-HR = -0.1935  | HR = 0.82 (95% CI: 0.67-1.02) | Tau2 = 0.0000
-Interval 18-24 months: Pooled Log-HR = 0.1011  | HR = 1.11 (95% CI: 0.14-8.64) | Tau2 = 1.1556
-Interval 24-30 months: Pooled Log-HR =    nan  | HR =  nan (95% CI: nan-nan) | Tau2 = 0.0000
-Interval 30-36 months: Pooled Log-HR =    nan  | HR =  nan (95% CI: nan-nan) | Tau2 = 0.0000
-Interval 36-60 months: Pooled Log-HR =    nan  | HR =  nan (95% CI: nan-nan) | Tau2 = 0.0000
