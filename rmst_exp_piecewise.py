@@ -120,6 +120,8 @@ class RMSTMetaAnalysis:
             S0 *= np.exp(-lambda_0 * length)
             S1 *= np.exp(-lambda_1 * length)
             
+        if isinstance(rmst_0, np.ndarray):
+            return np.mean(rmst_0), np.mean(rmst_1)
         return rmst_0, rmst_1
 
     def _run_coordinate_ascent(self, base_df, reconstructions, pools, pool_names, max_iter, mode='max'):
@@ -148,8 +150,8 @@ class RMSTMetaAnalysis:
                         res = self.fit_interval_model(base_df, X1, X2, X3, start_t, end_t)
                         interval_params.append(res)
                     
-                    rmst_0, rmst_1 = self.calculate_piecewise_rmst(interval_params)
-                    abs_diff = abs(rmst_1 - rmst_0)
+                    rmst_0, rmst_1 = self.calculate_piecewise_rmst(interval_params, X1, X2, X3)
+                    abs_diff = rmst_1 - rmst_0
                     
                     # Update if we find a larger diff (max mode) OR smaller diff (min mode)
                     if (mode == 'max' and abs_diff > best_pool_metric) or (mode == 'min' and abs_diff < best_pool_metric):
@@ -197,14 +199,14 @@ class RMSTMetaAnalysis:
                 base_df, reconstructions, pools, pool_names, max_iter, mode='max'
             )
             print(f"  -> MAX Bound Converged: {max_sel}")
-            print(f"  -> MAX RMST 60m Diff: {max_rmst[2]:.4f} months")
+            print(f"  -> MAX RMST {self.t_star}m Diff: {max_rmst[2]:.4f} months")
             
             # Run MIN Bound (Most Conservative)
             min_sel, min_rmst, min_params = self._run_coordinate_ascent(
                 base_df, reconstructions, pools, pool_names, max_iter, mode='min'
             )
             print(f"  -> MIN Bound Converged: {min_sel}")
-            print(f"  -> MIN RMST 60m Diff: {min_rmst[2]:.4f} months")
+            print(f"  -> MIN RMST {self.t_star}m Diff: {min_rmst[2]:.4f} months")
             
             self.optimal_results[trial] = {
                 'max': {
@@ -311,19 +313,21 @@ class RMSTMetaAnalysis:
 
 # === Execution ===
 if __name__ == "__main__":
-    # Define the time intervals matching the paper (e.g. every 6 months up to 36, then a tail to 60)
-    intervals = [(0, 6), (6, 12), (12, 18), (18, 24), (24, 30), (30, 36), (36, 60)]
+    # Define truncated time intervals focusing purely on the highly-powered 2-year window
+    intervals = [(0, 6), (6, 12), (12, 18), (18, 24)]
     
-    analysis = RMSTMetaAnalysis(intervals=intervals, t_star=60)
+    # Initialize framework with administrative truncation at t* = 24 months
+    analysis = RMSTMetaAnalysis(intervals=intervals, t_star=24)
     
+    # Target real clinical trial data
     real_files = {
-            'trial1': ['mock_trial_1_cov1.csv', 'mock_trial_1_cov2.csv', 'mock_trial_1_cov3.csv'],
-            'trial2': ['mock_trial_2_cov1.csv', 'mock_trial_2_cov2.csv', 'mock_trial_2_cov3.csv'],
-            'trial3': ['mock_trial_3_cov1.csv', 'mock_trial_3_cov2.csv', 'mock_trial_3_cov3.csv']
-        }
-    analysis.load_real_data(real_files, base_dir='mock_output')
+        'attr3': ['attr3_pdl1_labels.csv', 'attr3_age_labels.csv', 'attr3_sex_labels.csv'],
+        'escort': ['escort_pdl1_labels.csv', 'escort_age_labels.csv', 'escort_sex_labels.csv'],
+        'k181': ['k181_pdl1_labels.csv', 'k181_age_labels.csv', 'k181_sex_labels.csv']
+    }
+    analysis.load_real_data(real_files, base_dir='output')
     
     if analysis.data:
         analysis.stage_1_optimize()
         analysis.stage_2_meta_analysis()
-        analysis.save_results(output_dir='mock_output')
+        analysis.save_results(output_dir='output')

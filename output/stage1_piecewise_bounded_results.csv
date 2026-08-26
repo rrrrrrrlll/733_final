@@ -1,7 +1,7 @@
 Trial_Bound,recon_name,rmst_0,rmst_1,abs_diff
-attr3_MAX,"{'attr3_pdl1_labels': 'attr3_pdl1_labels_run_429', 'attr3_age_labels': 'attr3_age_labels_run_249', 'attr3_sex_labels': 'attr3_sex_labels_run_276'}",9.570917631994591,17.24241438158512,7.6714967495905295
-attr3_MIN,"{'attr3_pdl1_labels': 'attr3_pdl1_labels_run_384', 'attr3_age_labels': 'attr3_age_labels_run_730', 'attr3_sex_labels': 'attr3_sex_labels_run_39'}",10.341674025297038,11.908341679189315,1.5666676538922761
-escort_MAX,"{'escort_pdl1_labels': 'escort_pdl1_labels_run_448', 'escort_age_labels': 'escort_age_labels_run_767', 'escort_sex_labels': 'escort_sex_labels_run_793'}",8.269534234520757,19.78652906797635,11.516994833455593
-escort_MIN,"{'escort_pdl1_labels': 'escort_pdl1_labels_run_141', 'escort_age_labels': 'escort_age_labels_run_858', 'escort_sex_labels': 'escort_sex_labels_run_477'}",7.930003852546296,9.777276194486182,1.8472723419398864
-k181_MAX,"{'k181_pdl1_labels': 'k181_pdl1_labels_run_612', 'k181_age_labels': 'k181_age_labels_run_471', 'k181_sex_labels': 'k181_sex_labels_run_24'}",9.415391656693357,17.98519331688918,8.569801660195823
-k181_MIN,"{'k181_pdl1_labels': 'k181_pdl1_labels_run_566', 'k181_age_labels': 'k181_age_labels_run_374', 'k181_sex_labels': 'k181_sex_labels_run_0'}",12.574362118919716,12.570757339056387,0.0036047798633287442
+attr3_MAX,"{'attr3_pdl1_labels': 'attr3_pdl1_labels_run_936', 'attr3_age_labels': 'attr3_age_labels_run_201', 'attr3_sex_labels': 'attr3_sex_labels_run_393'}",10.351779153364882,12.527863227787565,2.1760840744226826
+attr3_MIN,"{'attr3_pdl1_labels': 'attr3_pdl1_labels_run_550', 'attr3_age_labels': 'attr3_age_labels_run_503', 'attr3_sex_labels': 'attr3_sex_labels_run_177'}",10.771068949997508,12.252165999213847,1.4810970492163396
+escort_MAX,"{'escort_pdl1_labels': 'escort_pdl1_labels_run_108', 'escort_age_labels': 'escort_age_labels_run_376', 'escort_sex_labels': 'escort_sex_labels_run_360'}",7.70046659732599,10.671881435895243,2.9714148385692525
+escort_MIN,"{'escort_pdl1_labels': 'escort_pdl1_labels_run_456', 'escort_age_labels': 'escort_age_labels_run_313', 'escort_sex_labels': 'escort_sex_labels_run_851'}",8.14056891274633,10.046828250723525,1.906259337977195
+k181_MAX,"{'k181_pdl1_labels': 'k181_pdl1_labels_run_228', 'k181_age_labels': 'k181_age_labels_run_850', 'k181_sex_labels': 'k181_sex_labels_run_75'}",8.547425675463618,10.719116711244645,2.171691035781027
+k181_MIN,"{'k181_pdl1_labels': 'k181_pdl1_labels_run_461', 'k181_age_labels': 'k181_age_labels_run_193', 'k181_sex_labels': 'k181_sex_labels_run_88'}",9.039579978366545,10.334854529867945,1.2952745515014001

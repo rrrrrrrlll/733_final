@@ -1,7 +1,7 @@
 Trial_Bound,recon_name,rmst_0,rmst_1,abs_diff
-trial1_MAX,"{'mock_trial_1_cov1': 'mock_trial_1_cov1_run_7', 'mock_trial_1_cov2': 'mock_trial_1_cov2_run_40', 'mock_trial_1_cov3': 'mock_trial_1_cov3_run_3'}",22.918193658598327,18.853615481875924,4.064578176722403
-trial1_MIN,"{'mock_trial_1_cov1': 'mock_trial_1_cov1_run_45', 'mock_trial_1_cov2': 'mock_trial_1_cov2_run_43', 'mock_trial_1_cov3': 'mock_trial_1_cov3_run_30'}",19.40995083951691,19.41083972556053,0.0008888860436186974
-trial2_MAX,"{'mock_trial_2_cov1': 'mock_trial_2_cov1_run_17', 'mock_trial_2_cov2': 'mock_trial_2_cov2_run_46', 'mock_trial_2_cov3': 'mock_trial_2_cov3_run_8'}",16.109294376812837,22.025190116826177,5.91589574001334
-trial2_MIN,"{'mock_trial_2_cov1': 'mock_trial_2_cov1_run_26', 'mock_trial_2_cov2': 'mock_trial_2_cov2_run_15', 'mock_trial_2_cov3': 'mock_trial_2_cov3_run_12'}",26.866279894844258,26.96878292947194,0.10250303462768073
-trial3_MAX,"{'mock_trial_3_cov1': 'mock_trial_3_cov1_run_28', 'mock_trial_3_cov2': 'mock_trial_3_cov2_run_47', 'mock_trial_3_cov3': 'mock_trial_3_cov3_run_3'}",20.34087079420671,15.921034446184555,4.419836348022157
-trial3_MIN,"{'mock_trial_3_cov1': 'mock_trial_3_cov1_run_42', 'mock_trial_3_cov2': 'mock_trial_3_cov2_run_34', 'mock_trial_3_cov3': 'mock_trial_3_cov3_run_1'}",21.396998031513323,21.391805349087516,0.005192682425807504
+trial1_MAX,"{'mock_trial_1_cov1': 'mock_trial_1_cov1_run_8', 'mock_trial_1_cov2': 'mock_trial_1_cov2_run_39', 'mock_trial_1_cov3': 'mock_trial_1_cov3_run_37'}",12.323140588246586,13.522454381139433,1.1993137928928466
+trial1_MIN,"{'mock_trial_1_cov1': 'mock_trial_1_cov1_run_36', 'mock_trial_1_cov2': 'mock_trial_1_cov2_run_27', 'mock_trial_1_cov3': 'mock_trial_1_cov3_run_22'}",12.954817113044614,12.955051032878641,0.00023391983402731853
+trial2_MAX,"{'mock_trial_2_cov1': 'mock_trial_2_cov1_run_20', 'mock_trial_2_cov2': 'mock_trial_2_cov2_run_34', 'mock_trial_2_cov3': 'mock_trial_2_cov3_run_15'}",12.220741277988813,13.126068502827495,0.9053272248386826
+trial2_MIN,"{'mock_trial_2_cov1': 'mock_trial_2_cov1_run_24', 'mock_trial_2_cov2': 'mock_trial_2_cov2_run_0', 'mock_trial_2_cov3': 'mock_trial_2_cov3_run_36'}",12.647431427718951,12.647155635468044,0.0002757922509069033
+trial3_MAX,"{'mock_trial_3_cov1': 'mock_trial_3_cov1_run_28', 'mock_trial_3_cov2': 'mock_trial_3_cov2_run_1', 'mock_trial_3_cov3': 'mock_trial_3_cov3_run_8'}",11.99282037550783,13.22932253048253,1.2365021549747013
+trial3_MIN,"{'mock_trial_3_cov1': 'mock_trial_3_cov1_run_10', 'mock_trial_3_cov2': 'mock_trial_3_cov2_run_47', 'mock_trial_3_cov3': 'mock_trial_3_cov3_run_46'}",12.5631309745384,12.562295616475701,0.0008353580626980772

@@ -147,13 +147,15 @@ class RMSTMetaAnalysis:
         return alpha, beta, g1, g2, g3, se_beta
 
     def calculate_rmst(self, alpha, beta, g1, g2, g3, X1_val=0, X2_val=0, X3_val=0):
-        """Calculates RMST evaluating covariates at reference level (0)."""
+        """Calculates RMST. If arrays are passed, returns the marginal (mean) RMST."""
         lambda_0 = np.exp(alpha + beta * 0 + g1 * X1_val + g2 * X2_val + g3 * X3_val)
         lambda_1 = np.exp(alpha + beta * 1 + g1 * X1_val + g2 * X2_val + g3 * X3_val)
         
         rmst_0 = (1 - np.exp(-lambda_0 * self.t_star)) / lambda_0
         rmst_1 = (1 - np.exp(-lambda_1 * self.t_star)) / lambda_1
         
+        if isinstance(rmst_0, np.ndarray):
+            return np.mean(rmst_0), np.mean(rmst_1)
         return rmst_0, rmst_1
 
     def _run_coordinate_ascent(self, base_df, reconstructions, pools, pool_names, max_iter, mode='max'):
@@ -177,8 +179,10 @@ class RMSTMetaAnalysis:
                     X3 = reconstructions[test_selection[pool_names[2]]]
                     
                     alpha, beta, g1, g2, g3, se_beta = self.fit_trial_model(base_df, X1, X2, X3)
-                    rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, g1, g2, g3)
-                    abs_diff = abs(rmst_1 - rmst_0)
+                    
+                    # FIX: Pass the actual arrays to calculate the Marginal Population RMST
+                    rmst_0, rmst_1 = self.calculate_rmst(alpha, beta, g1, g2, g3, X1, X2, X3)
+                    abs_diff = rmst_1 - rmst_0
                     
                     # Update if we find a larger diff (max mode) OR smaller diff (min mode)
                     if (mode == 'max' and abs_diff > best_pool_metric) or (mode == 'min' and abs_diff < best_pool_metric):
@@ -317,11 +321,10 @@ class RMSTMetaAnalysis:
 
 # === Execution ===
 if __name__ == "__main__":
-    # Initialize framework with t* = 60 months
-    analysis = RMSTMetaAnalysis(t_star=60)
+    # Ensure administrative truncation at 24 months is applied here as well
+    analysis = RMSTMetaAnalysis(t_star=24)
     
-    # Provide a list of file names for each trial here. 
-    # The script will look for these inside the 'base_dir' (default is 'output' folder).
+    # Using the mock files as requested
     real_files = {
         'trial1': ['mock_trial_1_cov1.csv', 'mock_trial_1_cov2.csv', 'mock_trial_1_cov3.csv'],
         'trial2': ['mock_trial_2_cov1.csv', 'mock_trial_2_cov2.csv', 'mock_trial_2_cov3.csv'],
@@ -334,10 +337,10 @@ if __name__ == "__main__":
         # Run Stage 1 
         analysis.stage_1_optimize()
         
-        # Run Stage 2 (1 iteration pooling)
+        # Run Stage 2 
         analysis.stage_2_meta_analysis()
         
-        # Save results to the 'output' folder
+        # Save results to the mock_output folder
         analysis.save_results(output_dir='mock_output')
     else:
         print("No data available to run the analysis. Please check your file paths.")
